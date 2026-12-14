@@ -221,7 +221,7 @@ runs:
       with:
         subject-checksums: ${{ steps.resolve.outputs.checksums }}
 
-    - name: Wait 120s before attesting again
+    - name: Wait 2m before attesting again
       if: steps.attest2.outcome == 'failure'
       shell: bash
       run: sleep 120
@@ -234,7 +234,7 @@ runs:
       with:
         subject-checksums: ${{ steps.resolve.outputs.checksums }}
 
-    - name: Wait 300s before attesting again
+    - name: Wait 5m before attesting again
       if: steps.attest3.outcome == 'failure'
       shell: bash
       run: sleep 300
@@ -242,6 +242,32 @@ runs:
     - name: Attest (attempt 4)
       id: attest4
       if: steps.attest3.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-checksums: ${{ steps.resolve.outputs.checksums }}
+
+    - name: Wait until 1h after the first attempt before attesting again
+      if: steps.attest4.outcome == 'failure'
+      shell: bash
+      run: sleep 3150
+
+    - name: Attest (attempt 5)
+      id: attest5
+      if: steps.attest4.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-checksums: ${{ steps.resolve.outputs.checksums }}
+
+    - name: Wait until 5h after the first attempt before attesting again
+      if: steps.attest5.outcome == 'failure'
+      shell: bash
+      run: sleep 14400
+
+    - name: Attest (attempt 6)
+      id: attest6
+      if: steps.attest5.outcome == 'failure'
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
       with:
         subject-checksums: ${{ steps.resolve.outputs.checksums }}
@@ -270,7 +296,8 @@ runs:
         start=$(date +%s)
 
         # The token is passed as a header on stdin, never on the command line.
-        for attempt in 1 2 3 4 5; do
+        waits=(30 60 90 120 3300 14400)
+        for attempt in 1 2 3 4 5 6 7; do
           code=000
           if t=$(mint) && [[ -n $t && $t != null ]]; then
             echo "::add-mask::${t}"
@@ -278,9 +305,10 @@ runs:
               --data "$body" -o "$resp" -w '%{http_code}' "${MIRROR_URL%/}/v1/mirror") || code=000
           fi
           [[ $code == 000 || $code == 5* || $code == 429 ]] || break
-          (( attempt < 5 )) || break
-          echo "Mirror answered HTTP ${code} on attempt ${attempt}, trying again in $(( attempt * 30 ))s"
-          sleep $(( attempt * 30 ))
+          (( attempt < 7 )) || break
+          wait=${waits[attempt-1]}
+          echo "Mirror answered HTTP ${code} on attempt ${attempt}, trying again in ${wait}s"
+          sleep "$wait"
         done
         if [[ $code == 202 ]]; then
           id=$(tr -dc 'a-f0-9' < "$resp")

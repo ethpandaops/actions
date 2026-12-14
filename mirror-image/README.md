@@ -48,10 +48,16 @@ If goreleaser pushes more than one image, run the step once per image with
 ### Retries
 
 A failed attestation is tried again after 30 seconds, 2 minutes and 5 minutes,
-and a mirror request that gets no answer, a 5xx or a 429 is sent up to five
-times, so a short outage of the transparency log or the mirror doesn't leave a
+then about 1 hour and 5 hours after the first attempt. A mirror request that
+gets no answer, a 5xx or a 429 follows the same pattern: four quick retries
+over 5 minutes, then one about 1 hour and one about 5 hours in. A short or a
+long outage of the transparency log or the mirror therefore doesn't leave a
 tag or a release without its Docker Hub image. Errors the mirror answers with
 401, 403 or 422 fail straight away.
+
+The last attempt needs the job to still be running: on GitHub-hosted runners a
+job ends after 6 hours, so give the job no shorter `timeout-minutes` and keep
+the build itself well under an hour.
 
 ### Releases: mirror in its own job
 
