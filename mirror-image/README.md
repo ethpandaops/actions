@@ -45,6 +45,14 @@ manifest goreleaser pushed, by digest:
 If goreleaser pushes more than one image, run the step once per image with
 `image` set.
 
+### Retries
+
+A failed attestation is tried again after 30 seconds, 2 minutes and 5 minutes,
+and a mirror request that gets no answer, a 5xx or a 429 is sent up to five
+times, so a short outage of the transparency log or the mirror doesn't leave a
+tag or a release without its Docker Hub image. Errors the mirror answers with
+401, 403 or 422 fail straight away.
+
 ### Releases: mirror in its own job
 
 If the mirror step fails, don't re-run the job that built the images: a

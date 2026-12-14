@@ -201,7 +201,47 @@ runs:
         echo "checksums=${checksums}" >> "$GITHUB_OUTPUT"
 
     - name: Attest
+      id: attest1
       if: inputs.attest == 'true'
+      continue-on-error: true
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-checksums: ${{ steps.resolve.outputs.checksums }}
+
+    - name: Wait 30s before attesting again
+      if: steps.attest1.outcome == 'failure'
+      shell: bash
+      run: sleep 30
+
+    - name: Attest (attempt 2)
+      id: attest2
+      if: steps.attest1.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-checksums: ${{ steps.resolve.outputs.checksums }}
+
+    - name: Wait 120s before attesting again
+      if: steps.attest2.outcome == 'failure'
+      shell: bash
+      run: sleep 120
+
+    - name: Attest (attempt 3)
+      id: attest3
+      if: steps.attest2.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-checksums: ${{ steps.resolve.outputs.checksums }}
+
+    - name: Wait 300s before attesting again
+      if: steps.attest3.outcome == 'failure'
+      shell: bash
+      run: sleep 300
+
+    - name: Attest (attempt 4)
+      id: attest4
+      if: steps.attest3.outcome == 'failure'
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
       with:
         subject-checksums: ${{ steps.resolve.outputs.checksums }}
@@ -230,9 +270,18 @@ runs:
         start=$(date +%s)
 
         # The token is passed as a header on stdin, never on the command line.
-        t=$(mint); echo "::add-mask::${t}"
-        code=$(printf 'Authorization: Bearer %s\n' "$t" | curl -sS --max-time 90 -H @- -H "Content-Type: application/json" \
-          --data "$body" -o "$resp" -w '%{http_code}' "${MIRROR_URL%/}/v1/mirror") || code=000
+        for attempt in 1 2 3 4 5; do
+          code=000
+          if t=$(mint) && [[ -n $t && $t != null ]]; then
+            echo "::add-mask::${t}"
+            code=$(printf 'Authorization: Bearer %s\n' "$t" | curl -sS --max-time 90 -H @- -H "Content-Type: application/json" \
+              --data "$body" -o "$resp" -w '%{http_code}' "${MIRROR_URL%/}/v1/mirror") || code=000
+          fi
+          [[ $code == 000 || $code == 5* || $code == 429 ]] || break
+          (( attempt < 5 )) || break
+          echo "Mirror answered HTTP ${code} on attempt ${attempt}, trying again in $(( attempt * 30 ))s"
+          sleep $(( attempt * 30 ))
+        done
         if [[ $code == 202 ]]; then
           id=$(tr -dc 'a-f0-9' < "$resp")
           echo "Mirror job ${id} running"
